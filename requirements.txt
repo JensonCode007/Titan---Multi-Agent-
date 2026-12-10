@@ -1,0 +1,5 @@
+google-genai>=2.10,<3
+python-dotenv>=1.2,<2
+psycopg2-binary>=2.9,<3
+prometheus-client>=0.20,<1
+mcp>=2.3,<3

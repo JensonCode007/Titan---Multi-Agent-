@@ -1,0 +1,44 @@
+import psycopg2
+
+
+def create_main_connection(database_url):
+    return psycopg2.connect(database_url)
+
+
+def create_memory_connection(database_url):
+    return psycopg2.connect(database_url)
+
+
+def initialize_main(conn):
+    with conn.cursor() as cur:
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS conversation_turns (
+                session_id UUID NOT NULL, turn_number INTEGER NOT NULL,
+                role TEXT NOT NULL, content JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                PRIMARY KEY (session_id, turn_number)
+            );
+            CREATE TABLE IF NOT EXISTS notes (
+                id BIGSERIAL PRIMARY KEY, content TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+            CREATE TABLE IF NOT EXISTS activity_events (
+                id BIGSERIAL PRIMARY KEY, session_id UUID NOT NULL,
+                event_type TEXT NOT NULL, details JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+        """)
+    conn.commit()
+
+
+def initialize_memory(conn):
+    with conn.cursor() as cur:
+        cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS memory_facts (
+                id BIGSERIAL PRIMARY KEY, content TEXT NOT NULL,
+                embedding vector(3072) NOT NULL, source_agent TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+        """)
+    conn.commit()
