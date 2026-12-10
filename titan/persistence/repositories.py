@@ -1,4 +1,3 @@
-from google.genai import types
 from psycopg2.extras import Json
 
 
@@ -33,8 +32,8 @@ def get_last_turn_number(conn, session_id):
 def get_content(conn, session_id):
     with conn.cursor() as cur:
         cur.execute("SELECT role, content FROM conversation_turns WHERE session_id = %s ORDER BY turn_number", (str(session_id),))
-        return [types.Content(role=role, parts=[types.Part.from_text(text=content['text'])])
-                for role, content in cur.fetchall() if role in ('user', 'model') and 'text' in content]
+        return [{"role": "assistant" if role in ("model", "assistant") else "user", "content": content["text"]}
+                for role, content in cur.fetchall() if role in ('user', 'model', 'assistant') and 'text' in content]
 
 
 def save_notes(conn, note):

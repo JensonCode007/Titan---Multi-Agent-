@@ -1,6 +1,4 @@
-from google.genai import types
-from titan.config import MODEL_NAME
-from titan.tools.builtin_tools import notes_tool, recall_tool, mcp_tool
+from titan.tools.builtin_tools import HANDOFF_TOOLS
 
 ROUTES = {
     "handoff_to_notes_agent": "notes",
@@ -10,14 +8,10 @@ ROUTES = {
 
 
 def choose_agent(client, history):
-    response = client.models.generate_content(
-        model=MODEL_NAME,
-        contents=history,
-        config=types.GenerateContentConfig(
-            system_instruction="Choose exactly one handoff: notes for saved notes, filesystem for files, recall for all other questions.",
-            tools=[notes_tool, recall_tool, mcp_tool],
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-        ),
+    response = client.chat(
+        [{"role": "system", "content": "Choose exactly one handoff tool: notes for saved notes, filesystem for files, recall for all other questions."}, *history],
+        tools=HANDOFF_TOOLS,
     )
-    calls = response.function_calls or []
-    return ROUTES.get(calls[0].name, "recall") if calls else "recall"
+    calls = response.get("tool_calls") or []
+    name = (calls[0].get("function") or {}).get("name") if calls else None
+    return ROUTES.get(name, "recall")

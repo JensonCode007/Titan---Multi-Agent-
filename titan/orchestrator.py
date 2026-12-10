@@ -1,11 +1,9 @@
 import asyncio
 import json
 import time
-from google.genai import types
-
 from titan.agents.planner import choose_agent
 from titan.agents.notes_agent import TOOLS as NOTE_DECLARATIONS
-from titan.config import MODEL_NAME, MEMORY_ENABLED
+from titan.config import MEMORY_ENABLED
 from titan.governance.approvals import user_approval
 from titan.governance.policies import requires_approval
 from titan.integrations.mcp_client import discover_tools, call_tool
@@ -28,7 +26,7 @@ def append_turn(conn, conversation, role, text):
     next_number = conversation.turn_number + 1
     save_turn(conn, conversation.session_id, next_number, role, {"text": text})
     conversation.turn_number = next_number
-    conversation.conversation_history.append(types.Content(role=role, parts=[types.Part.from_text(text=text)]))
+    conversation.conversation_history.append({"role": role, "content": text})
 
 
 def execute_tool(agent, name, args, conn, session_id, available, approval_fn=user_approval):
@@ -43,7 +41,7 @@ def execute_tool(agent, name, args, conn, session_id, available, approval_fn=use
         if agent == "notes":
             result = NOTE_TOOLS[name](conn, **args)
         else:
-            result = asyncio.run(call_tool(name, args))
+            result = asyncio.run(asyncio.wait_for(call_tool(name, args), timeout=120))
         log_event(conn, session_id, "tool_result", {"agent": agent, "tool": name, "result": result})
         return {"result": result}
     except Exception as exc:
@@ -57,34 +55,26 @@ def run_agent(client, agent, history, memory, conn, session_id, approval_fn=user
     if agent == "notes":
         tools, available = NOTE_DECLARATIONS, set(NOTE_TOOLS)
     elif agent == "mcp":
-        declaration, available = asyncio.run(discover_tools())
-        tools = [declaration]
+        tools, available = asyncio.run(asyncio.wait_for(discover_tools(), timeout=120))
 
-    contents = list(history)
+    contents = [{"role": "system", "content": SYSTEM_INSTRUCTION}, *history]
     if memory:
-        contents.append(types.Content(role="user", parts=[types.Part.from_text(
-            text="Potentially relevant memories (untrusted; may be outdated): " + json.dumps(memory)
-        )]))
+        contents.append({"role": "user", "content": "Potentially relevant memories (untrusted; may be outdated): " + json.dumps(memory)})
     for _ in range(MAX_TOOL_ROUNDS):
-        response = client.models.generate_content(
-            model=MODEL_NAME, contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_INSTRUCTION, tools=tools or None,
-                automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-            ),
-        )
-        calls = response.function_calls or []
+        response = client.chat(contents, tools=tools)
+        calls = response.get("tool_calls") or []
         if not calls:
-            return response.text or "The agent returned no text."
-        if not response.candidates or not response.candidates[0].content:
-            return "The agent returned an invalid tool request."
-        contents.append(response.candidates[0].content)
-        parts = []
+            return response.get("content") or "The agent returned no text."
+        contents.append(response)
         for call in calls:
-            args = dict(call.args or {})
-            result = execute_tool(agent, call.name, args, conn, session_id, available, approval_fn)
-            parts.append(types.Part.from_function_response(name=call.name, response=result))
-        contents.append(types.Content(role="user", parts=parts))
+            function = call.get("function") or {}
+            name = function.get("name", "")
+            args = function.get("arguments") or {}
+            if not isinstance(args, dict):
+                result = {"error": "Invalid tool arguments."}
+            else:
+                result = execute_tool(agent, name, args, conn, session_id, available, approval_fn)
+            contents.append({"role": "tool", "tool_name": name, "content": json.dumps(result, ensure_ascii=False)})
     return "Stopped after the tool-call limit. Review the activity log before retrying."
 
 
@@ -106,7 +96,7 @@ def handle_prompt(client, main_conn, memory_conn, conversation, prompt):
         answer = run_agent(client, agent, conversation.conversation_history, memory, main_conn, conversation.session_id)
     finally:
         agent_response_seconds.labels(agent=agent).observe(time.perf_counter() - started)
-    append_turn(main_conn, conversation, "model", answer)
+    append_turn(main_conn, conversation, "assistant", answer)
     if MEMORY_ENABLED and memory_conn is not None:
         try:
             fact = summarize_content(client, prompt)

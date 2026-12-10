@@ -37,7 +37,7 @@ def initialize_memory(conn):
         cur.execute("""
             CREATE TABLE IF NOT EXISTS memory_facts (
                 id BIGSERIAL PRIMARY KEY, content TEXT NOT NULL,
-                embedding vector(3072) NOT NULL, source_agent TEXT NOT NULL,
+                embedding vector(768) NOT NULL, source_agent TEXT NOT NULL,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )
         """)

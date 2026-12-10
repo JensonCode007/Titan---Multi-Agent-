@@ -1,6 +1,6 @@
 # Project Titan V2
 
-An early local-first multi-agent assistant and learning project. This first milestone connects a Gemini planner, specialist agents, PostgreSQL session history and notes, optional pgvector memory, an MCP filesystem server, and human approval for changes.
+An early local-first multi-agent assistant and learning project. This first milestone connects an Ollama planner, specialist agents, PostgreSQL session history and notes, optional pgvector memory, an MCP filesystem server, and human approval for changes. The first product workflow will be project knowledge and handover, a stepping stone toward the broader multi-agent operating environment in the original draft.
 
 This is a foundation, not the complete Titan vision. The roadmap and a walkthrough of the concepts are in [docs/learning-and-roadmap.md](docs/learning-and-roadmap.md).
 
@@ -10,18 +10,18 @@ This is a foundation, not the complete Titan vision. The roadmap and a walkthrou
 - The notes agent can create, list, search and delete notes; mutations require explicit approval.
 - The filesystem agent discovers tools from the official MCP filesystem server; tools outside a fixed read-only list require approval for each call.
 - Session messages and tool decisions are saved in PostgreSQL. Sessions can be resumed.
-- Optional long-term memory extracts a fact, stores a Gemini embedding in pgvector, and retrieves similar facts on later prompts.
+- Optional long-term memory extracts a fact, stores an Ollama embedding in pgvector, and retrieves similar facts on later prompts.
 - Prometheus metrics are exposed on localhost port 8000 by default.
 
 ## Prerequisites
 
-Python 3.11+, PostgreSQL, and a Gemini API key. For optional memory, PostgreSQL must have the pgvector extension installed. For the filesystem agent, install Node.js/npm and set the sandbox path; the first use of `npx` may download the official filesystem MCP server.
+Python 3.11+, PostgreSQL, and a running local Ollama installation with `qwen3:4b` (or another tool-capable model). Run `ollama pull qwen3:4b` if needed. For optional memory, PostgreSQL must have the pgvector extension installed and Ollama needs `nomic-embed-text` (`ollama pull nomic-embed-text`). For the filesystem agent, install Node.js/npm and set the sandbox path; the first use of `npx` may download the official filesystem MCP server.
 
 1. Create a PostgreSQL database for Titan. The configured database user must be able to create tables. For memory it must also be able to create the `vector` extension (or an administrator must create it).
 2. Create a virtual environment, activate it, and install `pip install -r requirements.txt`.
-3. Copy `.env.example` to `.env`. Set the API key and database URL. Each setting must be a single `KEY=value` line; a database URL must not be split across lines. Keep the file private.
+3. Copy `.env.example` to `.env`. Set the database URL and Ollama model. Each setting must be a single `KEY=value` line; a database URL must not be split across lines. Keep the file private.
 4. Optional: set `MCP_SANDBOX_PATH` to an existing directory you want the filesystem server to access.
-5. Optional: set `TITAN_MEMORY_ENABLED=true` and `MEMORY_DATABASE_URL` to a pgvector-enabled database. It can be the same database as `DATABASE_URL`. Memory extraction sends messages to Gemini, and extracted facts remain in the database.
+5. Optional: set `TITAN_MEMORY_ENABLED=true` and `MEMORY_DATABASE_URL` to a pgvector-enabled database. It can be the same database as `DATABASE_URL`. Extracted facts remain in the database. The default schema and retrieval prefixes are designed for 768-dimensional `nomic-embed-text` embeddings; changing models requires a migration and re-embedding, and the retrieval threshold needs evaluation.
 6. Run `python -m titan.main`. Choose a previous session or start a new one. Enter `/quit` to exit.
 
 Tables are created on startup. Use a fresh database for this milestone: pre-existing tables from the prototype may have incompatible schemas. Conversation and activity records, including tool arguments and results, are stored in plaintext in your database; use a database you control.
@@ -32,8 +32,18 @@ Tables are created on startup. Use a fresh database for this milestone: pre-exis
 python -m unittest discover -s tests -v
 ```
 
-These tests use fakes and do not require a Gemini key, database, or MCP server. A real end-to-end run requires all relevant services and credentials.
+These tests use fakes and do not require Ollama, a database, or MCP server. A real end-to-end run requires all relevant services.
+
+To run the opt-in local integration checks (they use the configured database and MCP sandbox):
+
+```powershell
+$env:TITAN_LIVE_TESTS='1'
+$env:TITAN_LIVE_MCP_TESTS='1'
+python -m unittest discover -s tests -p test_live.py -v
+```
+
+The notes check creates and removes a test session and reads the notes in the configured database. The MCP check discovers filesystem tools and lists allowed directories. The model may take a while to load or answer on a CPU.
 
 ## Limits
 
-The application is a CLI prototype. It does not yet implement independent verification, organizational knowledge graphs, adaptive budgets or reputation, multi-user isolation, memory review/deletion, or policy/legal compliance checks. Tool approvals cover the configured filesystem server and notes tools; they do not make arbitrary model outputs safe or establish a security boundary around the host. The MCP server is an external dependency, so use a sandbox directory containing only files you intend to expose. Model/API availability and usage costs depend on the provider.
+The application is a CLI prototype. It does not yet implement project document ingestion, source citations, independent verification, organizational knowledge graphs, adaptive budgets or reputation, multi-user isolation, memory review/deletion, or policy/legal compliance checks. Tool approvals cover the configured filesystem server and notes tools; they do not make arbitrary model outputs safe or establish a security boundary around the host. The MCP server is an external dependency, so use a sandbox directory containing only files you intend to expose. The default Ollama endpoint is local; a remote endpoint or cloud model has different privacy implications.

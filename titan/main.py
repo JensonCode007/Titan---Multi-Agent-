@@ -1,6 +1,6 @@
 from uuid import uuid4
-from google import genai
-from titan.config import GEMINI_API_KEY, PROMETHEUS_PORT, DATABASE_URL, MEMORY_DATABASE_URL, MEMORY_ENABLED
+from titan.integrations.ollama_client import OllamaClient
+from titan.config import PROMETHEUS_PORT, DATABASE_URL, MEMORY_DATABASE_URL, MEMORY_ENABLED
 from titan.persistence.database import create_main_connection, create_memory_connection, initialize_main, initialize_memory
 from titan.persistence.repositories import reload_prev_sessionData, get_last_turn_number, get_content
 from titan.observability.metrics import start_metrics_server
@@ -29,7 +29,7 @@ def select_session(conn):
 
 
 def main():
-    missing = [name for name, value in [("GEMINI_API_KEY", GEMINI_API_KEY), ("DATABASE_URL", DATABASE_URL),
+    missing = [name for name, value in [("DATABASE_URL", DATABASE_URL),
                ("MEMORY_DATABASE_URL", MEMORY_DATABASE_URL if MEMORY_ENABLED else "disabled")] if not value]
     if missing:
         raise SystemExit("Missing configuration: " + ", ".join(missing))
@@ -45,7 +45,7 @@ def main():
         conversation = (ConversationState(session_id=session_id, turn_number=get_last_turn_number(main_conn, session_id),
                                           conversation_history=get_content(main_conn, session_id))
                         if session_id else ConversationState(session_id=uuid4()))
-        run_cli(genai.Client(api_key=GEMINI_API_KEY), main_conn, memory_conn, conversation)
+        run_cli(OllamaClient(), main_conn, memory_conn, conversation)
     finally:
         if main_conn:
             main_conn.close()

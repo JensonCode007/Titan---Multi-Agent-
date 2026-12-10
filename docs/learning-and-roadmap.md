@@ -1,8 +1,16 @@
 # Titan V2: how this milestone works
 
+## The original vision and RAG
+
+The original draft describes an AI operating environment: specialized agents share organizational memory, plan and execute work, verify outputs, apply governance, and request human approval for important actions. Project handover is our first workflow for testing those ideas, not a replacement for that vision.
+
+Retrieval-augmented generation (RAG) means retrieving relevant information and supplying it to a model as context for an answer. A sourced project question-answering feature would use RAG. A handover workflow can also coordinate work, create traceable deliverables, request approval, and record decisions. Those capabilities must be implemented and tested; they are not present merely because we call the system multi-agent. Existing products and frameworks already support parts of this vision, so differentiation remains a hypothesis to test with real users, not a claim of uniqueness.
+
+See [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling), [Glean Agents](https://docs.glean.com/agents/overview/about-agents), and [Microsoft Agent Framework](https://learn.microsoft.com/agent-framework/overview).
+
 ## 1. Planner and specialists
 
-Your V1 uses Gemini function declarations as handoffs. Titan V2 keeps that idea: the planner sees the conversation and selects a named route. Titan maps the route to a specialist. The planner's function call does not itself execute a tool; it is a structured suggestion. If no valid route is returned, Titan uses the general recall agent.
+Your V1 uses Gemini function declarations as handoffs. Titan V2 keeps that idea using Ollama tool schemas: the planner sees the conversation and selects a named route. Titan maps the route to a specialist. The planner's function call does not itself execute a tool; it is a structured suggestion. If no valid route is returned, Titan uses the general recall agent.
 
 A specialist is a model call with a role, instructions, and a specific tool set. The current agents share one model; they are not independently trained models. The planner picks one specialist per request, so this milestone is routing, not yet a collaborative team workflow.
 
@@ -10,7 +18,7 @@ A specialist is a model call with a role, instructions, and a specific tool set.
 
 A tool declaration describes a function's name, purpose, and argument schema. The model chooses a function and arguments; Python validates the tool name against the available set and performs the call. Titan sends the result back to Gemini, which can answer or request another call. The loop stops after five rounds.
 
-MCP is a protocol that standardizes discovery and execution of tools on a separate server. Titan starts the configured filesystem server, asks it for tool descriptions, converts their schemas to Gemini declarations, and invokes the selected tool. This prototype reconnects for each call; a persistent connection can be added later.
+MCP is a protocol that standardizes discovery and execution of tools on a separate server. Titan starts the configured filesystem server, asks it for tool descriptions, converts their schemas to Ollama tool declarations, and invokes the selected tool. This prototype reconnects for each call; a persistent connection can be added later.
 
 ## 3. Governance and approvals
 
@@ -20,7 +28,7 @@ Titan checks the tool name in code, outside the model. Note reads and a small li
 
 Session history is an ordered sequence of user and assistant messages saved in PostgreSQL. When a session resumes, Titan reconstructs that sequence.
 
-Optional long-term memory works differently. Gemini extracts a short potential fact from a message and converts it to an embedding: a list of numbers representing the text. Titan stores the embedding in pgvector. For a new prompt it embeds the prompt, calculates cosine distance, and retrieves nearby facts below a threshold. A smaller cosine distance means the vectors point in more similar directions; it does not prove relevance, truth, or currentness. The 0.32 threshold is an initial heuristic, not a measured accuracy guarantee. Titan labels retrieved facts as potentially outdated and untrusted. Memory is opt-in because it creates persistent personal data and uses an external API.
+Optional long-term memory works differently. A local Ollama chat model extracts a short potential fact; the `nomic-embed-text` model converts it to an embedding, a list of numbers representing the text. Titan stores the embedding in pgvector. For a new prompt it embeds the prompt, calculates cosine distance, and retrieves nearby facts below a threshold. A smaller cosine distance means the vectors point in more similar directions; it does not prove relevance, truth, or currentness. The 0.32 threshold was inherited from the earlier prototype and has not been evaluated for this embedding model. Titan labels retrieved facts as potentially outdated and untrusted. Memory is opt-in because it creates persistent personal data.
 
 ## 5. Observability
 
@@ -28,7 +36,7 @@ Titan records the selected route, tool approval decision and result. Prometheus 
 
 ## Roadmap
 
-1. Validate the first slice with real Gemini, PostgreSQL/pgvector, and the filesystem server; add integration tests and migrations.
+1. Validate the first slice with real Ollama, PostgreSQL/pgvector, and the filesystem server; add integration tests and migrations.
 2. Add a verifier with explicit evidence and uncertainty, plus a user-facing activity viewer.
 3. Add memory inspection, correction, deletion, provenance, and project boundaries.
 4. Add multi-agent plans with task dependencies and review between agents.
