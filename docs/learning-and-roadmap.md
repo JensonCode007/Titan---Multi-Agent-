@@ -40,11 +40,17 @@ On the local setup, pgvector runs inside the existing PostgreSQL container and V
 
 Titan records the selected route, tool approval decision and result. Prometheus counters and timing histograms show usage and latency. These events explain observable actions, not hidden model reasoning or proof that an answer is correct.
 
+## 6. Project knowledge and handover
+
+Organizational memory needs more structure than a list of similar sentences. Titan now stores a project and links decisions, blockers and next steps to that project using a relational database key. When you request a handover, Titan reads records for that exact project and assembles a report. This step does not call a model, infer a reason, or verify a reference; missing context and references are explicitly shown as missing.
+
+Each record includes its type, text, optional rationale and reference, creation time and source session. Blockers and next steps can be marked done; completed items remain visible in `/records`. This is a starting point for evidence and coordination, not yet a knowledge graph, agent collaboration, source verification, or access control. Project selection affects the handover commands and lasts only for the current run; global `/remember` retrieval is not project-scoped.
+
 ## Roadmap
 
 1. Expand live tests and migrations for Ollama, PostgreSQL/pgvector, and the filesystem server, and evaluate retrieval on a representative question set.
-2. Add a verifier with explicit evidence and uncertainty, plus a user-facing activity viewer.
-3. Add memory inspection, correction, deletion, provenance, and project boundaries.
+2. Add editable records and source ingestion with explicit provenance; then build evidence-based handover review.
+3. Add project-scoped memory and enforce user and project access boundaries.
 4. Add multi-agent plans with task dependencies and review between agents.
 5. Measure cost and quality before adding credits, reputation, adaptive routing and broader integrations.
 6. Define the deployment, security, and usability requirements for a first release.

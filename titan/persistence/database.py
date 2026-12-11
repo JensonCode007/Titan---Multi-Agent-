@@ -27,6 +27,22 @@ def initialize_main(conn):
                 event_type TEXT NOT NULL, details JSONB NOT NULL,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now()
             );
+            CREATE TABLE IF NOT EXISTS projects (
+                id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+            CREATE TABLE IF NOT EXISTS project_entries (
+                id BIGSERIAL PRIMARY KEY,
+                project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL CHECK (kind IN ('decision', 'blocker', 'next_step')),
+                title TEXT NOT NULL, details TEXT NOT NULL DEFAULT '',
+                reference TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done')),
+                source_session_id UUID NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                completed_at TIMESTAMPTZ
+            );
+            CREATE INDEX IF NOT EXISTS project_entries_project_id_idx ON project_entries(project_id, id);
         """)
     conn.commit()
 

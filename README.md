@@ -11,6 +11,7 @@ This is a foundation, not the complete Titan vision. The roadmap and a walkthrou
 - The filesystem agent discovers tools from the official MCP filesystem server; tools outside a fixed read-only list require approval for each call.
 - Session messages and tool decisions are saved in PostgreSQL. Sessions can be resumed.
 - Optional long-term memory stores facts explicitly supplied by the user, saves Ollama embeddings in pgvector, and retrieves similar facts on later prompts. Saved facts include their source session and embedding model.
+- Project handovers organize user-entered decisions, blockers and next steps by project and display their context and references.
 - Prometheus metrics are exposed on localhost port 8000 by default.
 
 ## Prerequisites
@@ -28,6 +29,17 @@ When memory is enabled, use `/remember TEXT` to save a fact verbatim, `/memories
 
 Commands such as `/remember` belong to Titan's interactive prompt, not PowerShell. Start Titan first, choose a session if prompted, and enter the command after `You:` appears. Running `python titan/main.py` (including VS Code's “Run Python File” button) is also supported.
 
+## Project handover
+
+At Titan's `You:` prompt, try the following:
+
+1. `/project new Titan` creates and selects a project. Use `/project list` and `/project use ID` to select it again later.
+2. `/decision Use PostgreSQL` records a decision. Titan then asks for its context or rationale and an optional reference; press Enter to leave either blank.
+3. `/blocker Waiting for access` and `/next Request access` record open work in the same way.
+4. `/handover` displays recorded decisions, open blockers and next steps for the selected project. `/records` also shows completed work; `/done ID` marks a blocker or next step as done.
+
+Projects and records persist in PostgreSQL. Project selection lasts for the current run, so select the project again after restarting. References are user-entered text and are not fetched or verified. The handover is assembled directly from records without an AI summary. Project selection scopes these project commands; it does not scope existing `/remember` facts or isolate users.
+
 Tables are created on startup. Use a fresh database for this milestone: pre-existing tables from the prototype may have incompatible schemas. Conversation and activity records, including tool arguments and results, are stored in plaintext in your database; use a database you control.
 
 ## Test
@@ -44,13 +56,14 @@ To run the opt-in local integration checks (they use the configured database and
 $env:TITAN_LIVE_TESTS='1'
 $env:TITAN_LIVE_MCP_TESTS='1'
 $env:TITAN_LIVE_MEMORY_TESTS='1'
+$env:TITAN_LIVE_PROJECT_TESTS='1'
 python -m unittest discover -s tests -p test_live.py -v
 ```
 
-The notes check creates and removes a test session and reads the notes in the configured database. The MCP check discovers filesystem tools and lists allowed directories. The memory check writes one synthetic fact, reconnects, retrieves it using a rephrased query, and removes it. The model may take a while to load or answer on a CPU.
+The notes check creates and removes a test session and reads the notes in the configured database. The MCP check discovers filesystem tools and lists allowed directories. The memory check writes one synthetic fact, reconnects, retrieves it using a rephrased query, and removes it. The project check creates and removes two isolated test projects and checks handover persistence and scoping. The model may take a while to load or answer on a CPU.
 
 To additionally check the `/remember` command and delivery to a later session, set `TITAN_LIVE_MEMORY_WORKFLOW=1` before running the command. That test uses the local embedding model, mocks the planner and response agent, and removes its own synthetic records afterward.
 
 ## Limits
 
-The application is a CLI prototype. It does not yet implement project document ingestion, source citations, independent verification, organizational knowledge graphs, adaptive budgets or reputation, multi-user isolation, memory editing, or policy/legal compliance checks. Tool approvals cover the configured filesystem server and notes tools; they do not make arbitrary model outputs safe or establish a security boundary around the host. The MCP server is an external dependency, so use a sandbox directory containing only files you intend to expose. The default Ollama endpoint is local; a remote endpoint or cloud model has different privacy implications.
+The application is a CLI prototype. It does not yet implement project document ingestion, verified source citations, AI-generated handovers, editing project records, independent verification, organizational knowledge graphs, adaptive budgets or reputation, multi-user isolation, memory editing, or policy/legal compliance checks. Tool approvals cover the configured filesystem server and notes tools; they do not make arbitrary model outputs safe or establish a security boundary around the host. The MCP server is an external dependency, so use a sandbox directory containing only files you intend to expose. The default Ollama endpoint is local; a remote endpoint or cloud model has different privacy implications.

@@ -11,6 +11,7 @@ from titan.memory.retriever import search_memory
 from titan.memory.store import embed_and_store, list_memories, delete_memory
 from titan.observability.metrics import agent_requests_total, agent_response_seconds, relevant_memory_search_found
 from titan.persistence.repositories import save_turn, log_event
+from titan.projects.commands import HELP as PROJECT_HELP, handle_project_command
 from titan.tools.registry import NOTE_TOOLS
 
 MAX_TOOL_ROUNDS = 5
@@ -101,6 +102,7 @@ def handle_prompt(client, main_conn, memory_conn, conversation, prompt):
 
 def run_cli(client, main_conn, memory_conn, conversation):
     print("Type /remember TEXT to save a fact, /memories to list facts, /forget ID to delete one, or /quit to exit.")
+    print(PROJECT_HELP)
     while True:
         try:
             prompt = input("\nYou: ").strip()
@@ -112,6 +114,8 @@ def run_cli(client, main_conn, memory_conn, conversation):
         if not prompt:
             continue
         try:
+            if handle_project_command(prompt, main_conn, conversation):
+                continue
             if prompt.split()[0].lower() == "/remember":
                 if memory_conn is None:
                     print("Long-term memory is disabled.")

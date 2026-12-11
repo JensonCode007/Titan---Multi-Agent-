@@ -140,5 +140,61 @@ class LiveMemoryWorkflowTests(unittest.TestCase):
             memory_conn.close()
 
 
+@unittest.skipUnless(os.getenv("TITAN_LIVE_PROJECT_TESTS") == "1", "set TITAN_LIVE_PROJECT_TESTS=1 to run project handover test")
+class LiveProjectTests(unittest.TestCase):
+    def test_project_handover_persists_and_is_scoped(self):
+        from io import StringIO
+        from titan.config import DATABASE_URL
+        from titan.persistence.database import create_main_connection, initialize_main
+        from titan.persistence.projects import add_entry, create_project, get_project, list_entries, mark_done
+        from titan.orchestrator import run_cli
+        from titan.projects.handover import format_handover
+        from titan.state import ConversationState
+
+        conn = create_main_connection(DATABASE_URL)
+        session = ConversationState(session_id=uuid4())
+        project_ids = []
+        try:
+            initialize_main(conn)
+            commands = [f"/project new Titan test {uuid4()}",
+                        "/decision Use PostgreSQL", "Reliable transactions", "design.md",
+                        "/blocker Waiting for credentials", "Need access", "",
+                        "/next Request access", "Coordinate with the team", "ticket-123",
+                        "/handover", "/quit"]
+            with patch("sys.stdout", new_callable=StringIO) as output, patch("builtins.input", side_effect=commands):
+                run_cli(None, conn, None, session)
+                project_ids.append(session.project_id)
+                self.assertIn("Use PostgreSQL", output.getvalue())
+            other_id, _ = create_project(conn, f"Other test {uuid4()}")
+            project_ids.append(other_id)
+            add_entry(conn, other_id, "decision", "Other project's private decision", "", "", session.session_id)
+
+            conn.close()
+            conn = create_main_connection(DATABASE_URL)
+            entries = list_entries(conn, project_ids[0])
+            handover = format_handover(get_project(conn, project_ids[0]), entries)
+            self.assertIn("Use PostgreSQL", handover)
+            self.assertIn("design.md", handover)
+            self.assertIn("Waiting for credentials", handover)
+            self.assertIn("Request access", handover)
+            self.assertNotIn("Other project's private decision", handover)
+            blocker_id = next(row[0] for row in entries if row[1] == "blocker")
+            decision_id = next(row[0] for row in entries if row[1] == "decision")
+            self.assertFalse(mark_done(conn, project_ids[0], decision_id))
+            self.assertFalse(mark_done(conn, other_id, blocker_id))
+            self.assertTrue(mark_done(conn, project_ids[0], blocker_id))
+            self.assertNotIn("Waiting for credentials", format_handover(get_project(conn, project_ids[0]), list_entries(conn, project_ids[0])))
+            self.assertTrue(any(row[0] == blocker_id and row[5] == "done" for row in list_entries(conn, project_ids[0])))
+        finally:
+            conn.rollback()
+            if session.project_id is not None and session.project_id not in project_ids:
+                project_ids.append(session.project_id)
+            if project_ids:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM projects WHERE id = ANY(%s)", (project_ids,))
+                conn.commit()
+            conn.close()
+
+
 if __name__ == "__main__":
     unittest.main()
