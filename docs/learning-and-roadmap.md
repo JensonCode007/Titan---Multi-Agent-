@@ -16,7 +16,7 @@ A specialist is a model call with a role, instructions, and a specific tool set.
 
 ## 2. Tool calling and MCP
 
-A tool declaration describes a function's name, purpose, and argument schema. The model chooses a function and arguments; Python validates the tool name against the available set and performs the call. Titan sends the result back to Gemini, which can answer or request another call. The loop stops after five rounds.
+A tool declaration describes a function's name, purpose, and argument schema. The model chooses a function and arguments; Python validates the tool name against the available set and performs the call. Titan sends the result back to Ollama, which can answer or request another call. The loop stops after five rounds.
 
 MCP is a protocol that standardizes discovery and execution of tools on a separate server. Titan starts the configured filesystem server, asks it for tool descriptions, converts their schemas to Ollama tool declarations, and invokes the selected tool. This prototype reconnects for each call; a persistent connection can be added later.
 
@@ -46,10 +46,14 @@ Organizational memory needs more structure than a list of similar sentences. Tit
 
 Each record includes its type, text, optional rationale and reference, creation time and source session. Blockers and next steps can be marked done; completed items remain visible in `/records`. This is a starting point for evidence and coordination, not yet a knowledge graph, agent collaboration, source verification, or access control. Project selection affects the handover commands and lasts only for the current run; global `/remember` retrieval is not project-scoped.
 
+Edits now produce a before-and-after history in the same database transaction as the update. If another session changes a record while you are editing, Titan asks you to retry instead of silently overwriting the newer value. `/history` shows changes, source-link changes and blocker/next-step status changes; `/reopen` reverses a completion without erasing the earlier event. A session identifier is recorded, but it is not authenticated user identity.
+
+You can also import a `.md` or `.txt` source. Titan stores a snapshot of its decoded text and a SHA-256 hash of the imported bytes. A hash helps identify which bytes were imported; it does not prove the document is true or support a particular claim. A project record can link to one snapshot from the same project, enforced by the database as well as the application. The handover displays that link; it does not read, search or verify the source and the model does not automatically receive it. This is provenance groundwork for a future evidence-review workflow.
+
 ## Roadmap
 
 1. Expand live tests and migrations for Ollama, PostgreSQL/pgvector, and the filesystem server, and evaluate retrieval on a representative question set.
-2. Add editable records and source ingestion with explicit provenance; then build evidence-based handover review.
+2. Add source search, verified excerpts and evidence-based handover review, including evaluation against real examples.
 3. Add project-scoped memory and enforce user and project access boundaries.
 4. Add multi-agent plans with task dependencies and review between agents.
 5. Measure cost and quality before adding credits, reputation, adaptive routing and broader integrations.

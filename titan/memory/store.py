@@ -18,7 +18,9 @@ def list_memories(conn, limit=100):
     with conn.cursor() as cur:
         cur.execute("""SELECT id, content, source_agent, source_session_id, embedding_model, created_at
                        FROM memory_facts ORDER BY id DESC LIMIT %s""", (limit,))
-        return cur.fetchall()
+        result = cur.fetchall()
+    conn.commit()
+    return result
 
 
 def delete_memory(conn, memory_id):

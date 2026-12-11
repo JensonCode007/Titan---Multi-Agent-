@@ -20,20 +20,26 @@ def reload_prev_sessionData(conn):
         cur.execute("""SELECT DISTINCT ON (session_id) session_id, content->>'text', created_at
                        FROM conversation_turns WHERE role = 'user'
                        ORDER BY session_id, turn_number ASC""")
-        return cur.fetchall()
+        result = cur.fetchall()
+    conn.commit()
+    return result
 
 
 def get_last_turn_number(conn, session_id):
     with conn.cursor() as cur:
         cur.execute("SELECT COALESCE(MAX(turn_number), 0) FROM conversation_turns WHERE session_id = %s", (str(session_id),))
-        return cur.fetchone()[0]
+        result = cur.fetchone()[0]
+    conn.commit()
+    return result
 
 
 def get_content(conn, session_id):
     with conn.cursor() as cur:
         cur.execute("SELECT role, content FROM conversation_turns WHERE session_id = %s ORDER BY turn_number", (str(session_id),))
-        return [{"role": "assistant" if role in ("model", "assistant") else "user", "content": content["text"]}
-                for role, content in cur.fetchall() if role in ('user', 'model', 'assistant') and 'text' in content]
+        result = [{"role": "assistant" if role in ("model", "assistant") else "user", "content": content["text"]}
+                  for role, content in cur.fetchall() if role in ('user', 'model', 'assistant') and 'text' in content]
+    conn.commit()
+    return result
 
 
 def save_notes(conn, note):
@@ -47,13 +53,17 @@ def save_notes(conn, note):
 def reload_notes(conn):
     with conn.cursor() as cur:
         cur.execute("SELECT id, content FROM notes ORDER BY id")
-        return [{"id": row[0], "content": row[1]} for row in cur.fetchall()]
+        result = [{"id": row[0], "content": row[1]} for row in cur.fetchall()]
+    conn.commit()
+    return result
 
 
 def find_notes_by_content(conn, search_term):
     with conn.cursor() as cur:
         cur.execute("SELECT id, content FROM notes WHERE content ILIKE %s ORDER BY id", (f"%{search_term}%",))
-        return [{"id": row[0], "content": row[1]} for row in cur.fetchall()]
+        result = [{"id": row[0], "content": row[1]} for row in cur.fetchall()]
+    conn.commit()
+    return result
 
 
 def delete_note_by_id(conn, note_id):

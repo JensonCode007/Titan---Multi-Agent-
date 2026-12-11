@@ -146,7 +146,7 @@ class LiveProjectTests(unittest.TestCase):
         from io import StringIO
         from titan.config import DATABASE_URL
         from titan.persistence.database import create_main_connection, initialize_main
-        from titan.persistence.projects import add_entry, create_project, get_project, list_entries, mark_done
+        from titan.persistence.projects import add_entry, create_project, get_project, list_entries, set_status, entry_history
         from titan.orchestrator import run_cli
         from titan.projects.handover import format_handover
         from titan.state import ConversationState
@@ -170,6 +170,7 @@ class LiveProjectTests(unittest.TestCase):
             add_entry(conn, other_id, "decision", "Other project's private decision", "", "", session.session_id)
 
             conn.close()
+
             conn = create_main_connection(DATABASE_URL)
             entries = list_entries(conn, project_ids[0])
             handover = format_handover(get_project(conn, project_ids[0]), entries)
@@ -180,11 +181,13 @@ class LiveProjectTests(unittest.TestCase):
             self.assertNotIn("Other project's private decision", handover)
             blocker_id = next(row[0] for row in entries if row[1] == "blocker")
             decision_id = next(row[0] for row in entries if row[1] == "decision")
-            self.assertFalse(mark_done(conn, project_ids[0], decision_id))
-            self.assertFalse(mark_done(conn, other_id, blocker_id))
-            self.assertTrue(mark_done(conn, project_ids[0], blocker_id))
+            self.assertFalse(set_status(conn, project_ids[0], decision_id, "done", session.session_id))
+            self.assertFalse(set_status(conn, other_id, blocker_id, "done", session.session_id))
+            self.assertTrue(set_status(conn, project_ids[0], blocker_id, "done", session.session_id))
             self.assertNotIn("Waiting for credentials", format_handover(get_project(conn, project_ids[0]), list_entries(conn, project_ids[0])))
             self.assertTrue(any(row[0] == blocker_id and row[5] == "done" for row in list_entries(conn, project_ids[0])))
+            self.assertTrue(set_status(conn, project_ids[0], blocker_id, "open", session.session_id))
+            self.assertEqual([row[3]["status"] for row in entry_history(conn, project_ids[0], blocker_id)], ["done", "open"])
         finally:
             conn.rollback()
             if session.project_id is not None and session.project_id not in project_ids:
@@ -195,6 +198,98 @@ class LiveProjectTests(unittest.TestCase):
                 conn.commit()
             conn.close()
 
+
+    def test_source_snapshot_edit_history_and_project_boundaries(self):
+        from io import StringIO
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import psycopg2
+        from titan.config import DATABASE_URL
+        from titan.persistence.database import create_main_connection, initialize_main
+        from titan.persistence.projects import (add_entry, add_source, create_project, entry_history, get_entry,
+                                                get_source, list_entries, list_sources, update_entry)
+        from titan.projects.commands import handle_project_command
+        from titan.projects.handover import format_handover
+        from titan.state import ConversationState
+
+        conn = create_main_connection(DATABASE_URL)
+        project_ids = []
+        session = ConversationState(session_id=uuid4())
+        try:
+            initialize_main(conn)
+            first, _ = create_project(conn, f"Source test {uuid4()}")
+            project_ids.append(first)
+            second, _ = create_project(conn, f"Other source test {uuid4()}")
+            project_ids.append(second)
+            session.project_id = first
+            entry_id = add_entry(conn, first, "decision", "Old decision", "Original rationale", "", session.session_id)
+            with TemporaryDirectory() as directory:
+                path = Path(directory) / "design notes.md"
+                path.write_text("# Evidence\nOriginal source text.", encoding="utf-8")
+                with patch("sys.stdout", new_callable=StringIO):
+                    handle_project_command(f'/source add "{path}"', conn, session)
+                source_id = list_sources(conn, first)[0][0]
+                path.write_text("Changed on disk", encoding="utf-8")
+                self.assertIn("Original source text", get_source(conn, first, source_id)[3])
+                self.assertIsNone(get_source(conn, second, source_id))
+
+                answers = iter(["Updated decision", "Updated rationale", ""])
+                old = get_entry(conn, first, entry_id)
+                with patch("sys.stdout", new_callable=StringIO):
+                    handle_project_command(f"/edit {entry_id}", conn, session, input_fn=lambda _: next(answers))
+                    handle_project_command(f"/link {entry_id} {source_id}", conn, session)
+                self.assertEqual(len(entry_history(conn, first, entry_id)), 2)
+                history = entry_history(conn, first, entry_id)
+                self.assertEqual(conn.info.transaction_status, psycopg2.extensions.TRANSACTION_STATUS_IDLE)
+                self.assertEqual(history[0][2]["title"], "Old decision")
+                self.assertEqual(history[0][3]["title"], "Updated decision")
+                self.assertEqual(history[1][3]["source_id"], source_id)
+                self.assertFalse(update_entry(conn, first, entry_id, {"source_id": source_id}, session.session_id))
+                self.assertEqual(len(entry_history(conn, first, entry_id)), 2)
+                handover = format_handover((first, "Test"), list_entries(conn, first))
+                self.assertIn("Updated decision", handover)
+                self.assertIn("design notes.md", handover)
+
+                with patch("sys.stdout", new_callable=StringIO):
+                    handle_project_command(f"/unlink {entry_id}", conn, session)
+                    handle_project_command(f"/link {entry_id} {source_id}", conn, session)
+                self.assertEqual(len(entry_history(conn, first, entry_id)), 4)
+
+                other_source = add_source(conn, second, ("other.md", "other.md", "other", "0" * 64), session.session_id)
+                with self.assertRaises(ValueError):
+                    update_entry(conn, first, entry_id, {"source_id": other_source}, session.session_id)
+                with self.assertRaises(ValueError):
+                    update_entry(conn, first, entry_id, {"title": "Stale"}, session.session_id, expected=old)
+                self.assertEqual(len(entry_history(conn, first, entry_id)), 4)
+                with self.assertRaises(psycopg2.IntegrityError):
+                    with conn.cursor() as cur:
+                        cur.execute("UPDATE project_entries SET source_id = %s WHERE id = %s", (other_source, entry_id))
+                conn.rollback()
+                self.assertEqual(get_entry(conn, first, entry_id)["source_id"], source_id)
+        finally:
+            conn.rollback()
+            if project_ids:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM projects WHERE id = ANY(%s)", (project_ids,))
+                conn.commit()
+            conn.close()
+
+    def test_read_operations_release_transaction(self):
+        import psycopg2
+        from titan.config import DATABASE_URL
+        from titan.persistence.database import create_main_connection, initialize_main
+        from titan.persistence.projects import list_projects
+        from titan.persistence.repositories import get_content, get_last_turn_number, reload_prev_sessionData
+
+        conn = create_main_connection(DATABASE_URL)
+        try:
+            initialize_main(conn)
+            for read in (lambda: reload_prev_sessionData(conn), lambda: get_last_turn_number(conn, uuid4()),
+                         lambda: get_content(conn, uuid4()), lambda: list_projects(conn)):
+                read()
+                self.assertEqual(conn.info.transaction_status, psycopg2.extensions.TRANSACTION_STATUS_IDLE)
+        finally:
+            conn.close()
 
 if __name__ == "__main__":
     unittest.main()

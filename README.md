@@ -12,6 +12,7 @@ This is a foundation, not the complete Titan vision. The roadmap and a walkthrou
 - Session messages and tool decisions are saved in PostgreSQL. Sessions can be resumed.
 - Optional long-term memory stores facts explicitly supplied by the user, saves Ollama embeddings in pgvector, and retrieves similar facts on later prompts. Saved facts include their source session and embedding model.
 - Project handovers organize user-entered decisions, blockers and next steps by project and display their context and references.
+- Project records can be edited with a change history and linked to snapshots of local Markdown or text sources.
 - Prometheus metrics are exposed on localhost port 8000 by default.
 
 ## Prerequisites
@@ -40,6 +41,16 @@ At Titan's `You:` prompt, try the following:
 
 Projects and records persist in PostgreSQL. Project selection lasts for the current run, so select the project again after restarting. References are user-entered text and are not fetched or verified. The handover is assembled directly from records without an AI summary. Project selection scopes these project commands; it does not scope existing `/remember` facts or isolate users.
 
+### Edit records and add sources
+
+After selecting a project:
+
+1. Enter `/records` to find a record ID, then `/edit ID`. Leave a field blank to keep it; enter `:clear` to clear its context or reference. `/history ID` shows before-and-after edits and status changes.
+2. Enter `/source add "C:\path\design notes.md"` to import a UTF-8 `.md` or `.txt` file up to 256 KiB. `/source list` shows source IDs; `/source show ID` shows the saved contents.
+3. Enter `/link ENTRY_ID SOURCE_ID` to connect one source snapshot to a record, then `/handover` to see that link. Use the IDs printed by Titan. `/unlink ENTRY_ID` removes the link; `/reopen ID` reopens completed work.
+
+Each import stores a copy of the decoded text, its path, a SHA-256 hash of the original bytes, and the session in PostgreSQL. Changes to the original file do not update the saved snapshot: import it again and relink if you need a newer version. Imported text and edit history remain in the database, including any sensitive content; source deletion and history deletion are not yet available. A source link identifies material you chose; Titan does not verify its claims or automatically provide it to the model. Project selection is not user access control.
+
 Tables are created on startup. Use a fresh database for this milestone: pre-existing tables from the prototype may have incompatible schemas. Conversation and activity records, including tool arguments and results, are stored in plaintext in your database; use a database you control.
 
 ## Test
@@ -60,10 +71,10 @@ $env:TITAN_LIVE_PROJECT_TESTS='1'
 python -m unittest discover -s tests -p test_live.py -v
 ```
 
-The notes check creates and removes a test session and reads the notes in the configured database. The MCP check discovers filesystem tools and lists allowed directories. The memory check writes one synthetic fact, reconnects, retrieves it using a rephrased query, and removes it. The project check creates and removes two isolated test projects and checks handover persistence and scoping. The model may take a while to load or answer on a CPU.
+The notes check creates and removes a test session and reads the notes in the configured database. The MCP check discovers filesystem tools and lists allowed directories. The memory check writes one synthetic fact, reconnects, retrieves it using a rephrased query, and removes it. The project checks create and remove isolated test projects and verify handovers, edit history, source snapshots and project boundaries. The model may take a while to load or answer on a CPU.
 
 To additionally check the `/remember` command and delivery to a later session, set `TITAN_LIVE_MEMORY_WORKFLOW=1` before running the command. That test uses the local embedding model, mocks the planner and response agent, and removes its own synthetic records afterward.
 
 ## Limits
 
-The application is a CLI prototype. It does not yet implement project document ingestion, verified source citations, AI-generated handovers, editing project records, independent verification, organizational knowledge graphs, adaptive budgets or reputation, multi-user isolation, memory editing, or policy/legal compliance checks. Tool approvals cover the configured filesystem server and notes tools; they do not make arbitrary model outputs safe or establish a security boundary around the host. The MCP server is an external dependency, so use a sandbox directory containing only files you intend to expose. The default Ollama endpoint is local; a remote endpoint or cloud model has different privacy implications.
+The application is a CLI prototype. Source imports currently support UTF-8 Markdown and text snapshots only; there is no document search, source deletion, verified citation, or AI-generated handover. It also lacks independent verification, organizational knowledge graphs, adaptive budgets or reputation, multi-user isolation, memory editing, and policy/legal compliance checks. Tool approvals cover the configured filesystem server and notes tools; they do not make arbitrary model outputs safe or establish a security boundary around the host. The MCP server is an external dependency, so use a sandbox directory containing only files you intend to expose. The default Ollama endpoint is local; a remote endpoint or cloud model has different privacy implications.

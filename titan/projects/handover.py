@@ -10,10 +10,13 @@ def format_handover(project, entries):
         relevant = [entry for entry in entries if entry[1] == kind and entry[5] == "open"]
         if not relevant:
             lines.append("  None recorded.")
-        for entry_id, _, title, details, reference, _, created in relevant:
+        for entry in relevant:
+            entry_id, _, title, details, reference, _, created = entry[:7]
             lines.append(f"  [{entry_id}] {title} (recorded {created.isoformat()})")
             lines.append(f"    Context: {details or 'Not provided.'}")
             lines.append(f"    Reference: {reference or 'Not provided.'}")
+            if len(entry) > 7 and entry[7] is not None:
+                lines.append(f"    Source snapshot: [{entry[7]}] {entry[8]} | SHA-256 {entry[9]} (not verified)")
     return "\n".join(lines)
 
 
@@ -22,8 +25,11 @@ def format_records(project, entries):
              "References are user-entered and have not been verified."]
     if not entries:
         lines.append("No records yet.")
-    for entry_id, kind, title, details, reference, status, created in entries:
+    for entry in entries:
+        entry_id, kind, title, details, reference, status, created = entry[:7]
         lines.append(f"[{entry_id}] {kind.replace('_', ' ')} | {status} | {title} | {created.isoformat()}")
         lines.append(f"  Context: {details or 'Not provided.'}")
         lines.append(f"  Reference: {reference or 'Not provided.'}")
+        if len(entry) > 7 and entry[7] is not None:
+            lines.append(f"  Source snapshot: [{entry[7]}] {entry[8]} | SHA-256 {entry[9]} (not verified)")
     return "\n".join(lines)
