@@ -10,7 +10,7 @@ This is a foundation, not the complete Titan vision. The roadmap and a walkthrou
 - The notes agent can create, list, search and delete notes; mutations require explicit approval.
 - The filesystem agent discovers tools from the official MCP filesystem server; tools outside a fixed read-only list require approval for each call.
 - Session messages and tool decisions are saved in PostgreSQL. Sessions can be resumed.
-- Optional long-term memory extracts a fact, stores an Ollama embedding in pgvector, and retrieves similar facts on later prompts.
+- Optional long-term memory stores facts explicitly supplied by the user, saves Ollama embeddings in pgvector, and retrieves similar facts on later prompts. Saved facts include their source session and embedding model.
 - Prometheus metrics are exposed on localhost port 8000 by default.
 
 ## Prerequisites
@@ -21,8 +21,10 @@ Python 3.11+, PostgreSQL, and a running local Ollama installation with `qwen3:4b
 2. Create a virtual environment, activate it, and install `pip install -r requirements.txt`.
 3. Copy `.env.example` to `.env`. Set the database URL and Ollama model. Each setting must be a single `KEY=value` line; a database URL must not be split across lines. Keep the file private.
 4. Optional: set `MCP_SANDBOX_PATH` to an existing directory you want the filesystem server to access.
-5. Optional: set `TITAN_MEMORY_ENABLED=true` and `MEMORY_DATABASE_URL` to a pgvector-enabled database. It can be the same database as `DATABASE_URL`. Extracted facts remain in the database. The default schema and retrieval prefixes are designed for 768-dimensional `nomic-embed-text` embeddings; changing models requires a migration and re-embedding, and the retrieval threshold needs evaluation.
+5. Optional: set `TITAN_MEMORY_ENABLED=true` and `MEMORY_DATABASE_URL` to a pgvector-enabled database. It can be the same database as `DATABASE_URL`. Saved facts remain in the database. The default schema and retrieval prefixes are designed for 768-dimensional `nomic-embed-text` embeddings; changing models requires a migration and re-embedding, and the retrieval threshold needs evaluation.
 6. Run `python -m titan.main`. Choose a previous session or start a new one. Enter `/quit` to exit.
+
+When memory is enabled, use `/remember TEXT` to save a fact verbatim, `/memories` to inspect up to the 100 most recent facts, and `/forget ID` to delete one. Regular conversation is not automatically stored as long-term memory. Deleting a memory does not delete the original conversation or activity records. Memory is shared across sessions in the configured database and does not yet have project or user isolation.
 
 Tables are created on startup. Use a fresh database for this milestone: pre-existing tables from the prototype may have incompatible schemas. Conversation and activity records, including tool arguments and results, are stored in plaintext in your database; use a database you control.
 
@@ -39,11 +41,14 @@ To run the opt-in local integration checks (they use the configured database and
 ```powershell
 $env:TITAN_LIVE_TESTS='1'
 $env:TITAN_LIVE_MCP_TESTS='1'
+$env:TITAN_LIVE_MEMORY_TESTS='1'
 python -m unittest discover -s tests -p test_live.py -v
 ```
 
-The notes check creates and removes a test session and reads the notes in the configured database. The MCP check discovers filesystem tools and lists allowed directories. The model may take a while to load or answer on a CPU.
+The notes check creates and removes a test session and reads the notes in the configured database. The MCP check discovers filesystem tools and lists allowed directories. The memory check writes one synthetic fact, reconnects, retrieves it using a rephrased query, and removes it. The model may take a while to load or answer on a CPU.
+
+To additionally check the `/remember` command and delivery to a later session, set `TITAN_LIVE_MEMORY_WORKFLOW=1` before running the command. That test uses the local embedding model, mocks the planner and response agent, and removes its own synthetic records afterward.
 
 ## Limits
 
-The application is a CLI prototype. It does not yet implement project document ingestion, source citations, independent verification, organizational knowledge graphs, adaptive budgets or reputation, multi-user isolation, memory review/deletion, or policy/legal compliance checks. Tool approvals cover the configured filesystem server and notes tools; they do not make arbitrary model outputs safe or establish a security boundary around the host. The MCP server is an external dependency, so use a sandbox directory containing only files you intend to expose. The default Ollama endpoint is local; a remote endpoint or cloud model has different privacy implications.
+The application is a CLI prototype. It does not yet implement project document ingestion, source citations, independent verification, organizational knowledge graphs, adaptive budgets or reputation, multi-user isolation, memory editing, or policy/legal compliance checks. Tool approvals cover the configured filesystem server and notes tools; they do not make arbitrary model outputs safe or establish a security boundary around the host. The MCP server is an external dependency, so use a sandbox directory containing only files you intend to expose. The default Ollama endpoint is local; a remote endpoint or cloud model has different privacy implications.

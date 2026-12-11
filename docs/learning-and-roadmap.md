@@ -28,7 +28,13 @@ Titan checks the tool name in code, outside the model. Note reads and a small li
 
 Session history is an ordered sequence of user and assistant messages saved in PostgreSQL. When a session resumes, Titan reconstructs that sequence.
 
-Optional long-term memory works differently. A local Ollama chat model extracts a short potential fact; the `nomic-embed-text` model converts it to an embedding, a list of numbers representing the text. Titan stores the embedding in pgvector. For a new prompt it embeds the prompt, calculates cosine distance, and retrieves nearby facts below a threshold. A smaller cosine distance means the vectors point in more similar directions; it does not prove relevance, truth, or currentness. The 0.32 threshold was inherited from the earlier prototype and has not been evaluated for this embedding model. Titan labels retrieved facts as potentially outdated and untrusted. Memory is opt-in because it creates persistent personal data.
+Optional long-term memory works differently. You enter a fact using `/remember`; the local `nomic-embed-text` model converts it to an embedding, a list of numbers representing the text. Titan stores the fact and embedding in pgvector. For a new prompt it embeds the prompt, calculates cosine distance, and retrieves nearby facts below a threshold. A smaller cosine distance means the vectors point in more similar directions; it does not prove relevance, truth, or currentness. The 0.32 threshold was inherited from the earlier prototype and is not calibrated on a representative evaluation set for this model. Titan labels retrieved facts as potentially outdated and untrusted. Memory is opt-in because it creates persistent personal data.
+
+For example, Titan can store “Project Neptune uses PostgreSQL for task storage” and later retrieve it for “What database does Project Neptune use to store tasks?” The database also keeps the source session identifier, source, and embedding model. A session with no conversation turns may not appear in the session list, so the identifier is not yet a complete citation or audit trail. Titan only compares memories bearing the currently configured embedding model name: different models can produce incompatible vector spaces even when their dimensions match. Older records without a model name remain in the database but are not retrieved until they are re-embedded and labeled. Replacing a model under the same name is not automatically detected.
+
+We tried automatic model-based extraction during this milestone. A structured JSON response made the format predictable, but the model still sometimes saved a general-knowledge question as a fact or omitted details. For now, an explicit `/remember` command saves exactly what you provide. Automatic extraction can be revisited after evaluating it against a representative test set.
+
+On the local setup, pgvector runs inside the existing PostgreSQL container and V2 has a separate database from V1. `/remember TEXT` saves a fact; `/memories` lists saved facts; `/forget ID` removes a selected fact. These operations don't erase the original conversation. The storage is shared across sessions, so it is not ready for multiple users or separate projects.
 
 ## 5. Observability
 
@@ -36,7 +42,7 @@ Titan records the selected route, tool approval decision and result. Prometheus 
 
 ## Roadmap
 
-1. Validate the first slice with real Ollama, PostgreSQL/pgvector, and the filesystem server; add integration tests and migrations.
+1. Expand live tests and migrations for Ollama, PostgreSQL/pgvector, and the filesystem server, and evaluate retrieval on a representative question set.
 2. Add a verifier with explicit evidence and uncertainty, plus a user-facing activity viewer.
 3. Add memory inspection, correction, deletion, provenance, and project boundaries.
 4. Add multi-agent plans with task dependencies and review between agents.

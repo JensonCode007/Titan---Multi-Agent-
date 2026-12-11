@@ -38,7 +38,11 @@ def initialize_memory(conn):
             CREATE TABLE IF NOT EXISTS memory_facts (
                 id BIGSERIAL PRIMARY KEY, content TEXT NOT NULL,
                 embedding vector(768) NOT NULL, source_agent TEXT NOT NULL,
+                source_session_id UUID, embedding_model TEXT,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )
         """)
+        # Existing installations may predate provenance and model tracking.
+        cur.execute("ALTER TABLE memory_facts ADD COLUMN IF NOT EXISTS source_session_id UUID")
+        cur.execute("ALTER TABLE memory_facts ADD COLUMN IF NOT EXISTS embedding_model TEXT")
     conn.commit()

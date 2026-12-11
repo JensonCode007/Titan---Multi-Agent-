@@ -1,6 +1,7 @@
 """Opt-in smoke test against the configured Ollama model and PostgreSQL database."""
 import os
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 
@@ -49,6 +50,94 @@ class LiveMCPTests(unittest.TestCase):
             self.assertFalse(result["is_error"])
 
         asyncio.run(run())
+
+
+@unittest.skipUnless(os.getenv("TITAN_LIVE_MEMORY_TESTS") == "1", "set TITAN_LIVE_MEMORY_TESTS=1 to run memory test")
+class LiveMemoryTests(unittest.TestCase):
+    def test_store_reconnect_and_retrieve_with_provenance(self):
+        from titan.config import MEMORY_DATABASE_URL
+        from titan.integrations.ollama_client import OllamaClient
+        from titan.memory.retriever import search_memory
+        from titan.memory.store import embed_and_store, list_memories, delete_memory
+        from titan.persistence.database import create_memory_connection, initialize_memory
+
+        client = OllamaClient()
+        source_session = uuid4()
+        project = f"Neptune-{uuid4().hex[:8]}"
+        fact = f"Project {project} uses PostgreSQL for task storage."
+        conn = create_memory_connection(MEMORY_DATABASE_URL)
+        memory_id = None
+        try:
+            initialize_memory(conn)
+            memory_id = embed_and_store(client, conn, fact, "integration_test", source_session)
+            conn.close()
+            conn = create_memory_connection(MEMORY_DATABASE_URL)
+            results = search_memory(client, conn, f"What database does Project {project} use to store tasks?", top_k=20)
+            match = next((item for item in results if item["id"] == memory_id), None)
+            self.assertIsNotNone(match, "The stored fact was not retrieved after reconnecting")
+            self.assertEqual(match["source_session_id"], str(source_session))
+            self.assertEqual(match["source_agent"], "integration_test")
+            self.assertLess(match["distance"], 0.32)
+            self.assertTrue(any(row[0] == memory_id for row in list_memories(conn)))
+            self.assertTrue(delete_memory(conn, memory_id))
+            self.assertFalse(delete_memory(conn, memory_id))
+        finally:
+            conn.rollback()
+            if memory_id is not None:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM memory_facts WHERE id=%s", (memory_id,))
+                conn.commit()
+            conn.close()
+
+
+@unittest.skipUnless(os.getenv("TITAN_LIVE_MEMORY_WORKFLOW") == "1", "set TITAN_LIVE_MEMORY_WORKFLOW=1 to run memory workflow")
+class LiveMemoryWorkflowTests(unittest.TestCase):
+    def test_explicit_memory_delivery_to_later_session(self):
+        from titan.config import DATABASE_URL, MEMORY_DATABASE_URL
+        from titan.integrations.ollama_client import OllamaClient
+        from titan.orchestrator import handle_prompt, run_cli
+        from titan.persistence.database import create_main_connection, create_memory_connection, initialize_main, initialize_memory
+        from titan.state import ConversationState
+
+        client = OllamaClient()
+        main_conn = create_main_connection(DATABASE_URL)
+        memory_conn = create_memory_connection(MEMORY_DATABASE_URL)
+        first, second = ConversationState(session_id=uuid4()), ConversationState(session_id=uuid4())
+        project = f"Atlas-{uuid4().hex[:8]}"
+        fact = f"Project {project} uses PostgreSQL for task storage."
+        try:
+            initialize_main(main_conn)
+            initialize_memory(memory_conn)
+            with patch("builtins.input", side_effect=[f"/remember {fact}", "/quit"]):
+                run_cli(client, main_conn, memory_conn, first)
+            with patch("titan.orchestrator.MEMORY_ENABLED", True), \
+                 patch("titan.orchestrator.choose_agent", return_value="recall"), \
+                 patch("titan.orchestrator.run_agent", return_value="Test response") as run_agent:
+                with memory_conn.cursor() as cur:
+                    cur.execute("SELECT content FROM memory_facts WHERE source_session_id=%s", (str(first.session_id),))
+                    saved = cur.fetchall()
+                self.assertEqual(saved, [(fact,)])
+                handle_prompt(client, main_conn, memory_conn, second,
+                              f"What database does Project {project} use to store tasks?")
+                memories = run_agent.call_args.args[3]
+                self.assertTrue(any(item["source_session_id"] == str(first.session_id) for item in memories),
+                                "The stored memory was not provided to the later session")
+                with memory_conn.cursor() as cur:
+                    cur.execute("SELECT COUNT(*) FROM memory_facts WHERE source_session_id=%s", (str(second.session_id),))
+                    self.assertEqual(cur.fetchone()[0], 0, "A regular question should not be saved as memory")
+        finally:
+            main_conn.rollback()
+            memory_conn.rollback()
+            with main_conn.cursor() as cur:
+                for session in (first.session_id, second.session_id):
+                    cur.execute("DELETE FROM activity_events WHERE session_id=%s", (str(session),))
+                    cur.execute("DELETE FROM conversation_turns WHERE session_id=%s", (str(session),))
+            main_conn.commit()
+            with memory_conn.cursor() as cur:
+                cur.execute("DELETE FROM memory_facts WHERE source_session_id=%s", (str(first.session_id),))
+            memory_conn.commit()
+            main_conn.close()
+            memory_conn.close()
 
 
 if __name__ == "__main__":
