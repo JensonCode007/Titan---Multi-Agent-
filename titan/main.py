@@ -1,4 +1,12 @@
+import sys
+from pathlib import Path
 from uuid import uuid4
+
+# VS Code's "Run Python File" launches this file directly. In that mode Python
+# puts titan/ rather than its parent on sys.path, so make the package importable.
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from titan.integrations.ollama_client import OllamaClient
 from titan.config import PROMETHEUS_PORT, DATABASE_URL, MEMORY_DATABASE_URL, MEMORY_ENABLED
 from titan.persistence.database import create_main_connection, create_memory_connection, initialize_main, initialize_memory

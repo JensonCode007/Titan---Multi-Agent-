@@ -26,6 +26,8 @@ Python 3.11+, PostgreSQL, and a running local Ollama installation with `qwen3:4b
 
 When memory is enabled, use `/remember TEXT` to save a fact verbatim, `/memories` to inspect up to the 100 most recent facts, and `/forget ID` to delete one. Regular conversation is not automatically stored as long-term memory. Deleting a memory does not delete the original conversation or activity records. Memory is shared across sessions in the configured database and does not yet have project or user isolation.
 
+Commands such as `/remember` belong to Titan's interactive prompt, not PowerShell. Start Titan first, choose a session if prompted, and enter the command after `You:` appears. Running `python titan/main.py` (including VS Code's “Run Python File” button) is also supported.
+
 Tables are created on startup. Use a fresh database for this milestone: pre-existing tables from the prototype may have incompatible schemas. Conversation and activity records, including tool arguments and results, are stored in plaintext in your database; use a database you control.
 
 ## Test
